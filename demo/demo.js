@@ -303,7 +303,7 @@
     return String(a).localeCompare(String(b));
   };
   function consulta(tabla) {
-    const filtros = []; let orden = [], desde = 0, hasta = Infinity, unico = 0, contar = false, cambio = null;
+    const filtros = [], pasos = []; let orden = [], desde = 0, hasta = Infinity, unico = 0, contar = false, cambio = null;
     const b = {
       select(_c, o) { if (o?.count) contar = true; return b; },
       eq(k, v) { filtros.push(f => valor(f, k) == v); return b; },
@@ -350,6 +350,10 @@
         }).then(ok, mal);
       },
     };
+    // Como el cliente real: método y URL, para que la app pueda guardar lecturas recientes
+    for (const k of Object.keys(b)) if (k !== 'then') { const f = b[k]; b[k] = (...a) => { pasos.push(k + JSON.stringify(a)); return f(...a); }; }
+    Object.defineProperty(b, 'method', { get: () => cambio ? 'POST' : 'GET' });
+    Object.defineProperty(b, 'url', { get: () => 'demo:' + tabla + '?' + pasos.join('&') });
     return b;
   }
 
@@ -387,11 +391,11 @@
   };
   const soloLectura = new Set(['telegram_estado']);
   window.__demoAviso = () => {};
-  const rpc = (fn, args) => Promise.resolve().then(() => {
+  const rpc = (fn, args) => Object.assign(Promise.resolve().then(() => {
     if (RPC[fn]) { try { return { data: RPC[fn](args || {}), error: null }; } catch (e) { return { data: null, error: { message: e.message } }; } }
     if (!soloLectura.has(fn)) window.__demoAviso(fn);
     return { data: null, error: null };
-  });
+  }), { method: 'POST' });
 
   // ---------- 8. Cliente falso ----------
   const usuario = { id: 'demo', email: 'demo@caja.app' };

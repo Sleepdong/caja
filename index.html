@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net 'wasm-unsafe-eval' 'sha256-ArQ53MuoyIh7T3sJ19eQmxx9WHK0ez+mMUSW2W341ho='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://keygysddihxgukmdggyy.supabase.co wss://keygysddihxgukmdggyy.supabase.co https://cdn.jsdelivr.net https://api.pwnedpasswords.com; base-uri 'none'; form-action 'none'; manifest-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net 'wasm-unsafe-eval' 'sha256-dShsc8jjewrpX0ndzTYIvE4rX2bwNF6Kvoy9JD5P7mA='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src 'self' https://keygysddihxgukmdggyy.supabase.co wss://keygysddihxgukmdggyy.supabase.co https://cdn.jsdelivr.net https://api.pwnedpasswords.com; base-uri 'none'; form-action 'none'; manifest-src 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0E0F1A">
 <link rel="manifest" href="manifest.webmanifest">
@@ -898,7 +898,11 @@ textarea{width:100%;font:inherit;font-size:14.5px;line-height:1.5;resize:vertica
 .cp-busca{display:flex;align-items:center;gap:8px;background:var(--tono);border-radius:14px;padding:0 12px;color:var(--gris);margin-bottom:10px}
 .cp-busca input{flex:1;border:0!important;background:transparent!important;box-shadow:none!important;padding:12px 0;font-size:15px}
 .cp-grid{margin-bottom:14px}.cp-gt{margin:2px 0 8px;font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--gris)}
-.cp-otros>summary{cursor:pointer;margin:10px 0 8px}.cp-otros[open]>summary{margin-bottom:8px}
+.cp-otros>summary{cursor:pointer;margin:10px 0 8px}
+.cp-cats{margin:0 0 12px}.cp-cats button{display:inline-flex;align-items:center;gap:6px;background:var(--tono)}.cp-cats button small{font-size:11.5px;opacity:.7}
+.cp-dot{width:7px;height:7px;border-radius:50%;background:var(--violeta)}.cp-cats button.on .cp-dot{background:#0E0F1A}
+.cp-gcat{display:flex;align-items:center;gap:6px;margin-top:12px}.cp-gcat:first-child{margin-top:2px}.cp-gcat span{font-weight:600;opacity:.7}
+.cp-scroll{max-height:420px;overflow:auto;padding-right:2px}.cp-scroll .cp-tiles{max-height:none;overflow:visible}.cp-otros[open]>summary{margin-bottom:8px}
 .cp-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;max-height:320px;overflow:auto;padding:2px}
 .cp-tile{min-width:0;position:relative;display:flex;flex-direction:column;gap:3px;text-align:left;border:1.5px solid transparent;background:var(--tono);color:var(--texto);border-radius:14px;padding:10px 12px;font:inherit;cursor:pointer;transition:transform .12s,border-color .12s}
 .cp-tile:hover{border-color:var(--linea)}.cp-tile:active{transform:scale(.97)}.cp-tile.en{border-color:var(--menta);background:#4FE3C114}
@@ -3099,6 +3103,7 @@ async function vCompras(el) {
     <div class="paso-c"><span class="paso-n">2</span><h3>¿Qué te llegó?</h3></div>
     <div class="cp-busca"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="cpBusca" type="search" placeholder="Busca un producto o toca uno de abajo" autocomplete="off" aria-label="Buscar producto"></div>
+    <div class="chips-cat cp-cats" id="cpCats" role="tablist" aria-label="Filtrar por categoría"></div>
     <div class="cp-grid" id="cpGrid"></div>
     <div id="tLineas" class="cp-lineas" aria-live="polite"></div>
     <details class="extra" style="margin-top:16px"><summary>Comprobante, IGV y flete</summary>
@@ -3166,17 +3171,43 @@ async function vCompras(el) {
     $('#cpProvs').innerHTML = lista.map(p => { const u = [...hist].reverse().find(h => h.proveedor_id == p.id), on = String(p.id) === $('#prov').value;
       return `<button type="button" role="radio" aria-checked="${on}" data-provc="${p.id}" class="${on ? 'on' : ''}"><b>${esc(p.razon_social)}</b><small>${u ? 'Última compra: ' + fd(u.fecha) : 'Sin compras aún'}</small></button>`; }).join('');
   };
+  // Categorías: chips para filtrar y productos agrupados por categoría
+  const catsC = () => { const ids = new Set(productos().map(p => p.categoria_id || ''));
+    const cs = catsProv(), l = C.categorias.filter(c => ids.has(c.id));
+    if (ids.has('')) l.push({ id: '__sin', nombre: 'Sin categoría' });
+    return l.sort((a, b) => (cs.has(b.id) ? 1 : 0) - (cs.has(a.id) ? 1 : 0)); };
+  const catDeP = p => p.categoria_id || '__sin';
+  let filtroCatC = local.leer('filtroCompra') || '';
+  const pintarCats = () => {
+    const cats = catsC(), txt = ($('#cpBusca').value || '').trim(), cs = catsProv();
+    if (filtroCatC && !cats.some(c => c.id === filtroCatC)) filtroCatC = '';
+    const box = $('#cpCats');
+    if (cats.length < 2) { box.innerHTML = ''; box.classList.add('oculto'); return; }
+    box.classList.remove('oculto');
+    const cuenta = id => productos().filter(p => !id || catDeP(p) === id).length;
+    box.innerHTML = [{ id: '', nombre: 'Todo' }, ...cats].map(c => { const on = !txt && c.id === filtroCatC;
+      return `<button type="button" role="tab" data-catc="${c.id}" aria-selected="${on}" class="${on ? 'on' : ''}"${cs.has(c.id) ? ` title="Le compras esto a ${esc(nomProvSel())}"` : ''}>${cs.has(c.id) ? '<span class="cp-dot" aria-hidden="true"></span>' : ''}${esc(c.nombre)} <small>${cuenta(c.id)}</small></button>`; }).join('');
+  };
   const pintarGrid = () => {
     const txt = normTexto($('#cpBusca').value || ''), cs = catsProv();
+    pintarCats();
     const enLista = new Set(lineasCompra.filter(l => !l.bonif).map(l => presDe(l.presentacion_id)?.producto_id));
-    const prods = productos().filter(p => !txt || normTexto(p.nombre).includes(txt));
+    // Al buscar se mira todo; si no, se respeta la categoría elegida
+    const prods = productos().filter(p => txt ? normTexto(p.nombre).includes(txt) : (!filtroCatC || catDeP(p) === filtroCatC))
+      .sort((a, b) => a.nombre.localeCompare(b.nombre));
     const tile = p => { const st = stockDe(p.id), bajo = st <= 0 || (num(p.stock_minimo) > 0 && st < num(p.stock_minimo)), en = enLista.has(p.id);
       return `<button type="button" class="cp-tile ${en ? 'en' : ''}" data-addp="${p.id}"><b>${esc(p.nombre)}</b>
         <small>${esc(presDefecto(p.id)?.nombre || '')}</small><span class="cp-st ${bajo ? 'bajo' : ''}">${st <= 0 ? 'Sin stock' : `Quedan ${N(st)}`}</span>${en ? '<span class="cp-en" aria-label="Ya está en la compra">✓</span>' : ''}</button>`; };
-    const mios = cs.size ? prods.filter(p => cs.has(p.categoria_id)) : [], otros = cs.size ? prods.filter(p => !cs.has(p.categoria_id)) : prods;
-    $('#cpGrid').innerHTML = (mios.length ? `<p class="cp-gt">Lo que le compras a ${esc(nomProvSel())}</p><div class="cp-tiles">${mios.map(tile).join('')}</div>` : '')
-      + (otros.length ? (mios.length ? `<details class="cp-otros" ${txt ? 'open' : ''}><summary class="cp-gt">Otros productos (${otros.length})</summary><div class="cp-tiles">${otros.map(tile).join('')}</div></details>`
-        : `<div class="cp-tiles">${otros.map(tile).join('')}</div>`) : '')
+    // Con "Todo" y varias categorías, cada categoría lleva su título
+    const cats = catsC(), agrupar = !txt && !filtroCatC && cats.length > 1;
+    const bloque = l => agrupar ? '<div class="cp-scroll">' + cats.map(c => { const g = l.filter(p => catDeP(p) === c.id);
+        return g.length ? `<p class="cp-gt cp-gcat">${esc(c.nombre)} <span>${g.length}</span></p><div class="cp-tiles">${g.map(tile).join('')}</div>` : ''; }).join('') + '</div>'
+      : `<div class="cp-tiles">${l.map(tile).join('')}</div>`;
+    const separar = cs.size && !filtroCatC;
+    const mios = separar ? prods.filter(p => cs.has(p.categoria_id)) : [], otros = separar ? prods.filter(p => !cs.has(p.categoria_id)) : prods;
+    $('#cpGrid').innerHTML = (mios.length ? `<p class="cp-gt">Lo que le compras a ${esc(nomProvSel())}</p>${bloque(mios)}` : '')
+      + (otros.length ? (mios.length ? `<details class="cp-otros" ${txt ? 'open' : ''}><summary class="cp-gt">Otros productos (${otros.length})</summary>${bloque(otros)}</details>`
+        : bloque(otros)) : '')
       + (!prods.length ? `<p class="sub" style="margin:4px 0 8px">No encontré "${esc($('#cpBusca').value)}".</p>` : '')
       + `<button type="button" class="cp-nuevo" data-nuevop>+ Crear producto nuevo</button>`;
   };
@@ -3234,6 +3265,7 @@ async function vCompras(el) {
   };
   $('#cpGrid').onclick = e => { const b = e.target.closest('[data-addp]'); if (b) return agregarProd(b.dataset.addp); if (e.target.closest('[data-nuevop]')) abrirAsistenteProducto(); };
   $('#cpBusca').oninput = pintarGrid;
+  $('#cpCats').onclick = e => { const b = e.target.closest('[data-catc]'); if (!b) return; filtroCatC = b.dataset.catc; local.guardar('filtroCompra', filtroCatC); $('#cpBusca').value = ''; pintarGrid(); };
   $('#cpBusca').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); const b = $('#cpGrid [data-addp]'); if (b) agregarProd(b.dataset.addp); } };
   $('#cpProvs').onclick = e => { const b = e.target.closest('[data-provc]'); if (!b) return; $('#prov').value = b.dataset.provc; $('#prov').dispatchEvent(new Event('change')); };
   // Resumen a la derecha: siempre a la vista con el total

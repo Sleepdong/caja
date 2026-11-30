@@ -266,12 +266,14 @@ test('gastos fijos: se registran solos al pasar fin de mes y nunca dos veces', a
     fijos.guardar([{ id: 't1', detalle: 'PRUEBA.FIJA', monto: 12.5, medio: 'TARJETA_DEBITO', cat: null, desde: ant }]);
     const a = await registrarFijosPendientes(), b = await registrarFijosPendientes();
     const g = (await sb.from('gastos').select('fecha, descripcion').eq('descripcion', 'PRUEBA.FIJA')).data;
-    return { a, b, n: g.length, fecha: g[0]?.fecha, fin: finMes(ant) };
+    // Si la prueba corre el último día del mes, también toca registrar el de este mes
+    const esperados = 1 + (hoy() === finMes(mesDe(hoy())) ? 1 : 0);
+    return { a, b, n: g.length, esperados, fechas: g.map(x => x.fecha).sort(), fin: finMes(ant) };
   });
-  expect(n.a).toBe(1);
+  expect(n.a).toBe(n.esperados);
   expect(n.b).toBe(0);
-  expect(n.n).toBe(1);
-  expect(n.fecha).toBe(n.fin);
+  expect(n.n).toBe(n.esperados);
+  expect(n.fechas[0]).toBe(n.fin);
   await irA(page, 'gastos');
   await expect(page.locator('#fijos')).toContainText('PRUEBA.FIJA');
 });

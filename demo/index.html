@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' 'sha256-izwoh7nV1ldOwbYd6Stz4eZOXooq5JqeDTLQaLDZE9w='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net https://api.pwnedpasswords.com; base-uri 'none'; form-action 'none'; manifest-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net 'wasm-unsafe-eval' 'sha256-2RZbPxNAlRyOv5IMnfA8Pr/+d6sINcI/P5JhWmbe+Pc='; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; worker-src 'self' blob:; connect-src https://cdn.jsdelivr.net https://api.pwnedpasswords.com; base-uri 'none'; form-action 'none'; manifest-src 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#0E0F1A">
 <link rel="icon" type="image/png" href="../favicon.png">
@@ -574,6 +574,9 @@ a.btn{text-decoration:none}#alertaCierreBar>div{flex:1;min-width:0}#alertaCierre
 .eerr tr.fila-total td,.rep-prod tr.fila-total td,.rep-dias tr.fila-total td{font-weight:700;border-top:2px solid var(--texto);font-size:15px}
 @media(max-width:700px){.rep-xls{margin-left:0;width:100%;justify-content:center}.rep-kpis{grid-template-columns:1fr 1fr}.rep-kpi:last-child:nth-child(odd){grid-column:1/-1}.rep-kpi>b{font-size:20px}.rep-rap button{padding:8px 12px;font-size:13px}}
 .an-top{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.an-pocas-cab{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}.an-pocas-cab h2{margin:0}
+.an-obs{display:flex;gap:8px;flex-wrap:wrap}
+.an-frases{margin:12px 0 0;padding-left:20px;display:grid;gap:6px;font-size:14.5px;line-height:1.45}.an-frases li::marker{color:var(--violeta)}
 .an-aviso{background:#FFC8571a;box-shadow:inset 0 0 0 1px #FFC85744;border-radius:16px;padding:12px 16px;margin-bottom:14px;font-size:14px;color:var(--tinta2)}.an-aviso b{color:var(--ambar)}
 .an-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px}
 .an-card{background:var(--blanco);border-radius:20px;padding:16px 18px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -5691,6 +5694,111 @@ const estad = arr => {
   const de = n > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - media) ** 2, 0) / (n - 1)) : 0;
   return { n, media, mediana: med, de, cv: media ? de / media * 100 : null, min: v[0], max: v[n - 1] };
 };
+// ============ LLEVAR A OBSIDIAN ============
+// Convierte el análisis en una bóveda de notas Markdown enlazadas ([[...]]), con propiedades para Dataview
+// y un CLAUDE.md con las reglas para seguir armándola con Claude Code en Visual Studio Code.
+const sinHtml = s => { const t = document.createElement('textarea'); t.innerHTML = String(s ?? '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''); return t.value.replace(/\s+/g, ' ').trim(); };
+const nombreNota = s => String(s || 'Sin nombre').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 90) || 'Sin nombre';
+const yamlTxt = v => JSON.stringify(String(v ?? ''));
+const mdNum = v => r2(v);
+const mdS = v => S(v).replace('−', '-');
+function frente(props) {
+  return '---\n' + Object.entries(props).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) =>
+    Array.isArray(v) ? `${k}:\n${v.map(x => `  - ${typeof x === 'string' ? yamlTxt(x) : x}`).join('\n')}` : `${k}: ${typeof v === 'string' ? yamlTxt(v) : v}`).join('\n') + '\n---\n';
+}
+const tablaMd = (cab, filas) => `| ${cab.join(' | ')} |\n| ${cab.map((c, i) => i ? '---:' : '---').join(' | ')} |\n${filas.map(f => `| ${f.map(x => String(x ?? '').replace(/\|/g, '/')).join(' | ')} |`).join('\n')}\n`;
+// ZIP sin compresión (las notas pesan poco); nombres en UTF-8
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC_T[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipArchivos(archivos) {
+  const enc = new TextEncoder(), partes = [], central = []; let pos = 0;
+  const ahora = new Date(), hora = (ahora.getHours() << 11) | (ahora.getMinutes() << 5) | (ahora.getSeconds() >> 1), dia = ((ahora.getFullYear() - 1980) << 9) | ((ahora.getMonth() + 1) << 5) | ahora.getDate();
+  for (const a of archivos) {
+    const nom = enc.encode(a.ruta), dat = typeof a.texto === 'string' ? enc.encode(a.texto) : a.texto, crc = crc32(dat);
+    const loc = new DataView(new ArrayBuffer(30));
+    [[0, 0x04034b50, 4], [4, 20, 2], [6, 0x0800, 2], [8, 0, 2], [10, hora, 2], [12, dia, 2], [14, crc, 4], [18, dat.length, 4], [22, dat.length, 4], [26, nom.length, 2], [28, 0, 2]]
+      .forEach(([o, v, n]) => n === 4 ? loc.setUint32(o, v, true) : loc.setUint16(o, v, true));
+    const cen = new DataView(new ArrayBuffer(46));
+    [[0, 0x02014b50, 4], [4, 20, 2], [6, 20, 2], [8, 0x0800, 2], [10, 0, 2], [12, hora, 2], [14, dia, 2], [16, crc, 4], [20, dat.length, 4], [24, dat.length, 4], [28, nom.length, 2], [30, 0, 2], [32, 0, 2], [34, 0, 2], [36, 0, 2], [38, 0, 4], [42, pos, 4]]
+      .forEach(([o, v, n]) => n === 4 ? cen.setUint32(o, v, true) : cen.setUint16(o, v, true));
+    partes.push(loc, nom, dat); central.push(cen, nom); pos += 30 + nom.length + dat.length;
+  }
+  const tamC = central.reduce((a, x) => a + x.byteLength, 0), fin = new DataView(new ArrayBuffer(22));
+  [[0, 0x06054b50, 4], [4, 0, 2], [6, 0, 2], [8, archivos.length, 2], [10, archivos.length, 2], [12, tamC, 4], [16, pos, 4], [20, 0, 2]]
+    .forEach(([o, v, n]) => n === 4 ? fin.setUint32(o, v, true) : fin.setUint16(o, v, true));
+  return new Blob([...partes, ...central, fin], { type: 'application/zip' });
+}
+function descargarBlob(blob, nombre) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+// Arma todas las notas a partir de lo que calculó Análisis (d) + deudas y compras por proveedor
+function armarBoveda(d, extra = {}) {
+  const raiz = 'Oni Cobin', hoyF = hoy(), perTxt = d.per === 'mes' ? 'este mes' : `${d.per} días`;
+  const idRes = `${d.fin} Análisis ${d.per === 'mes' ? 'del mes' : d.per + ' días'}`;
+  const catDe = pid => C.categorias.find(c => c.id === C.presentaciones.find(p => p.producto_id === pid)?.productos?.categoria_id)?.nombre || 'Sin categoría';
+  const notaProd = n => `[[${nombreNota(n)}]]`, notaCat = n => `[[${nombreNota(n)}]]`, notaProv = n => `[[${nombreNota(n)}]]`;
+  const inv = Object.fromEntries(d.inv.map(e => [e.producto_id, e]));
+  // Clase ABC por ganancia acumulada
+  let acum = 0; const abc = {}; d.lista.filter(o => o.g > 0).forEach(o => { acum += o.g; const p = d.gTot > 0 ? acum / d.gTot * 100 : 100; abc[o.id] = p <= 80 || !Object.keys(abc).length ? 'A' : p <= 95 ? 'B' : 'C'; });
+  const prods = [...new Map([...d.lista.map(o => [o.id, o]), ...d.inv.filter(e => !d.lista.some(o => o.id === e.producto_id)).map(e => [e.producto_id, { id: e.producto_id, nom: e.producto, v: 0, k: 0, g: 0, c: 0, u: 0, m: null, suelto: { u: 0, v: 0, c: 0 }, paquete: { u: 0, v: 0, c: 0 } }])]).values()];
+  const cats = {}; prods.forEach(o => (cats[catDe(o.id)] ??= []).push(o));
+  const archivos = [];
+  const add = (ruta, texto) => archivos.push({ ruta: `${raiz}/${ruta}`, texto });
+  const cmp = (a, b) => d.compara && b ? ` (${a >= b ? '+' : ''}${N((a - b) / Math.abs(b) * 100, 1)} % vs. periodo anterior)` : '';
+  // ---- Resumen del periodo
+  const kpis = tablaMd(['Indicador', 'Este periodo', 'Periodo anterior'], [
+    ['Ventas netas', mdS(d.kc.v), d.compara ? mdS(d.kp.v) : '—'], ['Ganancia bruta', mdS(d.kc.g), d.compara ? mdS(d.kp.g) : '—'],
+    ['Margen bruto', d.kc.m == null ? '—' : P(d.kc.m), d.compara && d.kp.m != null ? P(d.kp.m) : '—'], ['Gastos', mdS(d.kc.ga), d.compara ? mdS(d.kp.ga) : '—'],
+    ['Ganancia operativa', mdS(d.kc.op), d.compara ? mdS(d.kp.op) : '—'], ['Ventas emitidas', N(d.nV), d.compara ? N(d.nP) : '—'], ['Ticket promedio', mdS(d.tk), d.compara && d.nP ? mdS(d.tkP) : '—']]);
+  const hall = d.H_.length ? d.H_.map(h => `> [!${h.nivel === 'mal' ? 'danger' : h.nivel === 'ok' ? 'success' : 'tip'}] ${sinHtml(h.t)}\n> **Qué muestran los datos:** ${sinHtml(h.d)}\n> **Por qué importa:** ${sinHtml(h.i)}\n> **Qué hacer:** ${sinHtml(h.a)}\n`).join('\n') : '_Aún no hay hallazgos con evidencia suficiente._\n';
+  const top = d.lista.filter(o => o.g > 0).slice(0, 10);
+  const urg = d.inv.filter(e => e.cob !== null && e.cob < 7).slice(0, 10);
+  const deudas = (extra.deudas || []).filter(x => num(x.saldo) > 0);
+  const resumen = frente({ tipo: 'resumen', empresa: EMPRESA, periodo: perTxt, desde: d.ini, hasta: d.fin, generado: hoyF, ventas_netas: mdNum(d.kc.v), ganancia_bruta: mdNum(d.kc.g), margen_bruto: d.kc.m == null ? null : mdNum(d.kc.m), gastos: mdNum(d.kc.ga), ganancia_operativa: mdNum(d.kc.op), ventas: d.nV, ticket_promedio: mdNum(d.tk), valor_inventario: mdNum(d.valorInv), dias_con_venta: d.diasPerVenta, tags: ['oni-cobin', 'resumen'] })
+    + `# Análisis ${perTxt} · ${fd(d.ini)} al ${fd(d.fin)}\n\nVolver a [[Inicio]] · Datos diarios: [[Ventas por día]]\n\n## En pocas palabras\n${d.frases.map(f => `- ${sinHtml(f)}`).join('\n')}\n\n## Indicadores\n${kpis}\n`
+    + `${d.compara ? `_Se compara con ${fd(d.pIni)}–${fd(d.pFin)}._\n\n` : '_Sin periodo anterior comparable._\n\n'}## Hallazgos\n${hall}\n`
+    + `## De la venta a la ganancia\n${tablaMd(['Paso', 'Monto'], [['Ventas netas', mdS(d.kc.v)], ['Costo de lo vendido', mdS(-d.costoVendido)], ['Ganancia bruta', mdS(d.kc.g)], ['Gastos', mdS(-d.kc.ga)], ['Ganancia operativa', mdS(d.kc.op)]])}${d.hayGastos ? '' : '\n> [!warning] No hay gastos registrados: la ganancia operativa está sobrestimada.\n'}\n`
+    + `## Productos que más ganancia dejan\n${top.length ? tablaMd(['#', 'Producto', 'Categoría', 'Ganancia', 'Margen', 'Unidades', 'Clase'], top.map((o, i) => [i + 1, notaProd(o.nom), notaCat(catDe(o.id)), mdS(o.g), o.m == null ? '—' : P(o.m), N(o.c), abc[o.id] || '—'])) : '_Sin ventas en el periodo._\n'}\n`
+    + `## Stock que se acaba pronto\n${urg.length ? tablaMd(['Producto', 'Quedan', 'Vendes al día', 'Te dura'], urg.map(e => [notaProd(e.producto), N(e.cantidad), N(e.diario, 1), `${Math.max(1, Math.round(e.cob))} días`])) : '_Ningún producto se acaba en menos de 7 días._\n'}\n`
+    + `## Cuándo vendes más\n${d.mejor ? `- Mejor momento: **${d.mejor}**\n` : ''}${d.bloquesTxt ? `- Por bloque: ${d.bloquesTxt}\n` : ''}${!d.mejor && !d.bloquesTxt ? '_Faltan ventas con hora para saberlo._\n' : ''}\n`
+    + `## Proyección del mes\n${d.proy ? `A este ritmo cierras ${d.nomMes} en **${mdS(d.proy.c)}** (probablemente entre ${mdS(d.proy.a)} y ${mdS(d.proy.b)}). Llevas ${mdS(d.acumMes)}.\n` : `Se calcula desde el día 7 del mes con al menos 5 días de venta.\n`}\n`
+    + `## Deudas con proveedores\n${deudas.length ? tablaMd(['Proveedor', 'Tipo', 'Debes', 'Vence'], deudas.map(x => [notaProv(x.proveedor), { COMPRA: 'Compra', GASTO: 'Gasto', COSTO_ADICIONAL: 'Flete' }[x.origen] || x.origen, mdS(x.saldo), x.fecha_vencimiento ? fd(x.fecha_vencimiento) : 'sin fecha'])) : '_No debes nada a proveedores._\n'}\n`
+    + `## Confiabilidad\nLlevas **${d.nDiasHist}** días con ventas en tu historial.\n${MADUREZ.map(([t, req]) => `- [${d.nDiasHist >= req ? 'x' : ' '}] ${t} (${req} días)`).join('\n')}\n\n## Mis notas\n_Escribe aquí tus conclusiones y decisiones de este periodo._\n`;
+  add(`Resúmenes/${nombreNota(idRes)}.md`, resumen);
+  // ---- Productos
+  prods.forEach(o => { const e = inv[o.id], cat = catDe(o.id);
+    const mz = o.suelto && (o.suelto.v || o.paquete.v) ? tablaMd(['Forma', 'Unidades', 'Venta', 'Margen'], [['Suelto', N(o.suelto.u), mdS(o.suelto.v), o.suelto.v ? P((o.suelto.v - o.suelto.c) / o.suelto.v * 100) : '—'], ['Paquete', N(o.paquete.u), mdS(o.paquete.v), o.paquete.v ? P((o.paquete.v - o.paquete.c) / o.paquete.v * 100) : '—']]) : '';
+    const provs = (extra.hist || []).filter(h => h.producto_id === o.id);
+    const ultProv = {}; provs.forEach(h => { ultProv[h.proveedor_id] = h; });
+    add(`Productos/${nombreNota(o.nom)}.md`, frente({ tipo: 'producto', categoria: cat, clase_abc: abc[o.id], ganancia: mdNum(o.g), venta: mdNum(o.v), margen: o.m == null ? null : mdNum(o.m), unidades_vendidas: mdNum(o.c), stock: e ? mdNum(e.cantidad) : null, costo_promedio: e ? mdNum(e.costo_promedio) : null, valor_stock: e ? mdNum(e.valor_total) : null, dias_de_stock: e?.cob != null ? Math.round(e.cob) : null, actualizado: hoyF, tags: ['oni-cobin', 'producto'] })
+      + `# ${o.nom}\n\nCategoría: ${notaCat(cat)} · Último análisis: [[${nombreNota(idRes)}]]\n\n## Cómo le fue (${perTxt})\n${tablaMd(['Dato', 'Valor'], [['Venta', mdS(o.v)], ['Ganancia', mdS(o.g)], ['Margen', o.m == null ? '—' : P(o.m)], ['Unidades vendidas', N(o.c)], ['Clase (80/20)', abc[o.id] ? `${abc[o.id]}${abc[o.id] === 'A' ? ' · de los que sostienen tu ganancia' : ''}` : 'Sin ganancia en el periodo']])}\n`
+      + (mz ? `## Suelto o paquete\n${mz}\n` : '')
+      + `## Stock\n${e ? tablaMd(['Dato', 'Valor'], [['Quedan', `${N(e.cantidad)} unidades`], ['Costo promedio', mdS(e.costo_promedio)], ['Valor a costo', mdS(e.valor_total)], ['Vendes al día', N(e.diario, 1)], ['Te dura', e.cob == null ? 'sin ventas para calcular' : `${Math.round(e.cob)} días`]]) : '_Sin stock registrado._\n'}\n`
+      + (Object.keys(ultProv).length ? `## Proveedores\n${tablaMd(['Proveedor', 'Última compra', 'Costo pagado'], Object.values(ultProv).map(h => [notaProv(C.proveedores.find(p => p.id === h.proveedor_id)?.razon_social || 'Proveedor'), fd(h.fecha), mdS(h.costo) + ' por ' + (C.presentaciones.find(p => p.id === h.presentacion_id)?.nombre || 'presentación').toLowerCase()]))}\n` : '')
+      + `## Mis notas\n`); });
+  // ---- Categorías
+  Object.entries(cats).forEach(([cat, l]) => { const g = l.reduce((a, o) => a + o.g, 0), v = l.reduce((a, o) => a + o.v, 0), st = l.reduce((a, o) => a + num(inv[o.id]?.valor_total), 0);
+    add(`Categorías/${nombreNota(cat)}.md`, frente({ tipo: 'categoria', productos: l.length, venta: mdNum(v), ganancia: mdNum(g), valor_stock: mdNum(st), actualizado: hoyF, tags: ['oni-cobin', 'categoria'] })
+      + `# ${cat}\n\nVolver a [[Inicio]]\n\n${tablaMd(['Producto', 'Venta', 'Ganancia', 'Margen', 'Stock'], l.sort((a, b) => b.g - a.g).map(o => [notaProd(o.nom), mdS(o.v), mdS(o.g), o.m == null ? '—' : P(o.m), inv[o.id] ? N(inv[o.id].cantidad) : '—']))}\n**Total:** venta ${mdS(v)} · ganancia ${mdS(g)} · stock a costo ${mdS(st)}\n\n## Mis notas\n`); });
+  // ---- Proveedores
+  const provIds = new Set([...(extra.hist || []).map(h => h.proveedor_id), ...C.proveedores.filter(p => deudas.some(x => x.proveedor === p.razon_social)).map(p => p.id)]);
+  [...provIds].map(id => C.proveedores.find(p => p.id === id)).filter(Boolean).forEach(pv => {
+    const hs = (extra.hist || []).filter(h => h.proveedor_id === pv.id), debe = deudas.filter(x => x.proveedor === pv.razon_social);
+    const ult = {}; hs.forEach(h => { ult[h.producto_id] = h; });
+    add(`Proveedores/${nombreNota(pv.razon_social)}.md`, frente({ tipo: 'proveedor', ruc: pv.ruc || pv.numero_documento || null, deuda: mdNum(debe.reduce((a, x) => a + num(x.saldo), 0)), ultima_compra: hs.length ? hs[hs.length - 1].fecha : null, actualizado: hoyF, tags: ['oni-cobin', 'proveedor'] })
+      + `# ${pv.razon_social}\n\nVolver a [[Inicio]]\n\n## Lo que le compras\n${Object.keys(ult).length ? tablaMd(['Producto', 'Última compra', 'Costo'], Object.values(ult).map(h => [notaProd(C.presentaciones.find(p => p.producto_id === h.producto_id)?.productos?.nombre || 'Producto'), fd(h.fecha), mdS(h.costo)])) : '_Aún sin compras registradas._\n'}\n`
+      + `## Lo que le debes\n${debe.length ? tablaMd(['Documento', 'Total', 'Debes', 'Vence'], debe.map(x => [fd(String(x.fecha || '').slice(0, 10)), mdS(x.total), mdS(x.saldo), x.fecha_vencimiento ? fd(x.fecha_vencimiento) : 'sin fecha'])) : '_Nada pendiente._\n'}\n## Mis notas\n`); });
+  // ---- Datos diarios (tabla + CSV)
+  add('Datos/Ventas por día.md', frente({ tipo: 'datos', desde: d.ini, hasta: d.fin, tags: ['oni-cobin', 'datos'] }) + `# Ventas por día\n\nVolver a [[${nombreNota(idRes)}]]\n\n${tablaMd(['Fecha', 'Ventas', 'Promedio 7 días'], d.fechas.map((f, i) => [f, mdS(d.serie[i]), d.mm7[i] == null ? '' : mdS(d.mm7[i])]))}`);
+  add('Datos/ventas-por-dia.csv', 'fecha,ventas_netas,promedio_7_dias\n' + d.fechas.map((f, i) => `${f},${r2(d.serie[i])},${d.mm7[i] ?? ''}`).join('\n') + '\n');
+  // ---- Inicio (mapa de la bóveda)
+  add('Inicio.md', frente({ tipo: 'inicio', empresa: EMPRESA, actualizado: hoyF, tags: ['oni-cobin'] })
+    + `# ${EMPRESA}\n\nMapa de mi negocio. Última exportación: ${fd(hoyF)}.\n\n## Último análisis\n- [[${nombreNota(idRes)}]]\n\n## Categorías\n${Object.keys(cats).map(c => `- ${notaCat(c)}`).join('\n')}\n\n## Productos (de más a menos ganancia)\n${prods.sort((a, b) => b.g - a.g).map(o => `- ${notaProd(o.nom)}${abc[o.id] ? ` · clase ${abc[o.id]}` : ''}`).join('\n')}\n\n## Proveedores\n${[...provIds].map(id => C.proveedores.find(p => p.id === id)).filter(Boolean).map(p => `- ${notaProv(p.razon_social)}`).join('\n') || '_Sin proveedores aún._'}\n\n## Con Dataview\n\`\`\`dataview\nTABLE ganancia, margen, stock, dias_de_stock AS "Días de stock", clase_abc AS "Clase"\nFROM "${raiz}/Productos"\nSORT ganancia DESC\n\`\`\`\n`);
+  // ---- Instrucciones para Claude Code
+  add('CLAUDE.md', `# Bóveda de Obsidian de ${EMPRESA}\n\nEsta carpeta la genera la app **Caja** (Análisis → Llevar a Obsidian). Cada exportación trae datos nuevos del negocio.\n\n## Estructura\n- \`Inicio.md\`: mapa de la bóveda (enlaces a todo).\n- \`Resúmenes/\`: una nota por análisis, con nombre \`AAAA-MM-DD Análisis <periodo>\`. **Nunca se borran**: son el historial.\n- \`Productos/\`, \`Categorías/\`, \`Proveedores/\`: una nota por cada uno, con propiedades (frontmatter) para Dataview.\n- \`Datos/\`: ventas por día en tabla y en CSV.\n\n## Reglas para Claude Code\n1. Al recibir una exportación nueva, **actualiza** las propiedades y tablas de cada nota de Productos/Categorías/Proveedores, pero **conserva todo lo que esté debajo de \`## Mis notas\`** (lo escribe el dueño).\n2. Agrega el resumen nuevo a \`Resúmenes/\` sin tocar los anteriores, y enlázalo en \`Inicio.md\` como "Último análisis"; mueve el anterior a una lista "Análisis anteriores".\n3. Mantén los enlaces con \`[[Nombre exacto de la nota]]\`. Si un producto cambia de nombre, renombra la nota y corrige sus enlaces.\n4. Montos en soles con el formato \`S/ 1,234.56\`. Fechas en las propiedades como \`AAAA-MM-DD\`.\n5. No inventes datos: todo número sale de las exportaciones. Si comparas periodos, di de qué resúmenes salen.\n6. Ideas útiles para pedirle a Claude Code: una nota de evolución mensual que compare los resúmenes; un tablero con Dataview de productos clase A y su stock; alertas de productos que llevan varios análisis "por acabarse".\n\nMoneda: soles (PEN). Régimen: MYPE Tributario, ventas exoneradas de IGV (Amazonía).\n`);
+  return { archivos, resumen, idRes };
+}
 async function vAnalisis(el) {
   const per = ['7', '30', '90', 'mes'].includes(String(local.leer('anPeriodo'))) ? String(local.leer('anPeriodo')) : '30';
   const H = hoy(), diaMas = (f, n) => new Date(Date.parse(f + 'T12:00:00-05:00') + n * 864e5).toISOString().slice(0, 10);
@@ -5798,6 +5906,21 @@ async function vAnalisis(el) {
   const acumMes = r2(vMes.reduce((a, b) => a + b, 0)), estMes = estad(vMes), restan = diasMesT - diaN, conVentaMes = vMes.filter(x => x > 0).length;
   const proy = estMes && diaN >= 7 && conVentaMes >= 5 ? { c: acumMes + estMes.media * restan, a: Math.max(acumMes, acumMes + estMes.media * restan - 1.28 * estMes.de * Math.sqrt(restan)), b: acumMes + estMes.media * restan + 1.28 * estMes.de * Math.sqrt(restan) } : null;
   const nomMes = new Date(H + 'T12:00:00-05:00').toLocaleDateString('es-PE', { timeZone: 'America/Lima', month: 'long' });
+  // ---- En pocas palabras (también va al resumen de Obsidian)
+  const perTxt = per === 'mes' ? 'este mes' : `los últimos ${per} días`;
+  const frases = [];
+  if (nV) { const c = compara && kp.v > 0 ? pct(kc.v, kp.v) : null;
+    frases.push(`En ${perTxt} vendiste <b>${S(kc.v)}</b> en ${N(nV)} ${nV === 1 ? 'venta' : 'ventas'}${c == null ? '' : `, un <b>${P(Math.abs(c))} ${c >= 0 ? 'más' : 'menos'}</b> que el periodo anterior`}.`);
+    if (kc.m != null) frases.push(`De cada S/ 10 que vendes te quedan <b>${S(kc.m / 10)}</b> de ganancia bruta${hayGastos ? `; después de gastos te quedaron <b>${S(kc.op)}</b>` : ' (aún sin gastos registrados)'}.`);
+    const t1 = lista.find(o => o.g > 0); if (t1 && gTot > 0) frases.push(`<b>${esc(t1.nom)}</b> es el que más te dejó: ${S(t1.g)} (${P(t1.g / gTot * 100)} de tu ganancia por producto).`);
+  } else frases.push(`En ${perTxt} no registraste ventas.`);
+  const seAcaban = inv.filter(e => e.cob != null && e.cob < 3);
+  if (seAcaban.length) frases.push(`${seAcaban.length === 1 ? 'Se acaba' : 'Se acaban'} en menos de 3 días: <b>${seAcaban.slice(0, 3).map(e => esc(e.producto)).join(', ')}</b>${seAcaban.length > 3 ? ` y ${seAcaban.length - 3} más` : ''}.`);
+  if (proy) frases.push(`A este ritmo cerrarías ${nomMes} en unos <b>${S(proy.c)}</b>.`);
+  const datosAn = { per, ini, fin, pIni, pFin, compara, kc, kp, nV, nP, tk, tkP, H_, lista, gTot, inv, valorInv, fechas, serie, mm7, proy, acumMes, nomMes, nDiasHist, diasPerVenta, hayGastos, frases,
+    costoVendido: suma(cur, 'costo_mercaderia_vendida'),
+    mejor: conHora.length >= 15 && mejorCelda?.v > 0 ? `${DLARGO[mejorCelda.d]} de ${mejorCelda.h}:00 a ${mejorCelda.h + 1}:00` : '',
+    bloquesTxt: conHora.length >= 15 && totBloq ? bloques.map(b => `${b.t} ${P(b.v / totBloq * 100)}`).join(' · ') : '' };
   const kpi = (t, val, cmp, sp, col, ayuda) => `<div class="an-card"><small>${t}${ayuda ? ` <span class="pn-q" title="${esc(ayuda)}">?</span>` : ''}</small><b>${val}</b>${cmp}${sp ? `<div class="an-spark">${sp}</div>` : ''}</div>`;
   el.innerHTML = `
   <div class="an-top"><div class="periodos" role="tablist" aria-label="Periodo">${[['7', '7 días'], ['30', '30 días'], ['90', '90 días'], ['mes', 'Este mes']].map(([k, t]) => `<button role="tab" aria-selected="${k === per}" class="chip-per ${k === per ? 'on' : ''}" data-per="${k}">${t}</button>`).join('')}</div>
@@ -5811,6 +5934,10 @@ async function vAnalisis(el) {
     ${kpi('Ventas', N(nV), compara ? variacion(nV, nP, 'vs. periodo anterior') : '', sparkline(spN, AN_COL.venta))}
     ${kpi('Ticket promedio', S(tk), compara && nP ? variacion(tk, tkP, 'vs. periodo anterior') : '', sparkline(spT, AN_COL.nicho), 'Ventas netas divididas entre las ventas emitidas')}
   </div>
+  <section class="panel an-pocas"><div class="an-pocas-cab"><h2>En pocas palabras</h2>
+      <div class="an-obs"><button class="btn mini" id="obsZip" title="Notas Markdown enlazadas para tu bóveda de Obsidian">📓 Llevar a Obsidian</button><button class="btn claro mini" id="obsCopiar">Copiar resumen (Markdown)</button></div></div>
+    <ul class="an-frases">${frases.map(f => `<li>${f}</li>`).join('')}</ul>
+    <p class="sub" style="margin:8px 0 0">Obsidian: descarga un .zip con tu resumen, una nota por producto, categoría y proveedor, y un <b>CLAUDE.md</b> con las reglas para seguir armando tu bóveda con Claude Code en Visual Studio Code.</p></section>
   <section class="panel"><h2>Hallazgos</h2>
     ${H_.length ? `<div class="hallazgos">${H_.map(h => `<article class="hallazgo ${h.nivel || ''}"><h3>${h.t}</h3><dl><dt>Qué muestran los datos</dt><dd>${h.d}</dd><dt>Por qué importa</dt><dd>${h.i}</dd><dt>Qué hacer</dt><dd>${h.a}</dd></dl></article>`).join('')}</div>`
       : '<p class="sub">Todavía no hay hallazgos con evidencia suficiente. Aparecen solos a medida que registras ventas, compras y gastos.</p>'}
@@ -5843,6 +5970,15 @@ async function vAnalisis(el) {
     <div class="madurez">${MADUREZ.map(([t, req, qq]) => { const ok = nDiasHist >= req; return `<div class="mad-fila ${ok ? 'ok' : ''}"><div><b>${t}</b><small>${qq}</small></div><div class="mad-barra"><i style="width:${Math.min(100, nDiasHist / req * 100)}%"></i></div><span>${ok ? 'Listo' : `${nDiasHist}/${req} días`}</span></div>`; }).join('')}</div>
   </section>`;
   el.querySelectorAll('[data-per]').forEach(b => b.onclick = () => { local.guardar('anPeriodo', b.dataset.per); ir('analisis'); });
+  // Obsidian: se completa con deudas y compras por proveedor solo al exportar
+  const boveda = async () => { const [deudas, hist] = await Promise.all([q(sb.from('v_cuentas_por_pagar').select('*')).catch(() => []), historialCostos().catch(() => [])]); return armarBoveda(datosAn, { deudas, hist }); };
+  $('#obsZip').onclick = async e => { const b = e.currentTarget; b.disabled = true;
+    try { const r = await boveda(); descargarBlob(zipArchivos(r.archivos), `Oni Cobin Obsidian ${fin}.zip`); aviso(`Listo: ${r.archivos.length} notas. Descomprime el .zip dentro de tu bóveda`); }
+    catch (er) { aviso('No se pudo armar la bóveda: ' + textoError(er), true); } finally { b.disabled = false; } };
+  $('#obsCopiar').onclick = async () => { try { const r = await boveda();
+    try { await navigator.clipboard.writeText(r.resumen); aviso('Resumen copiado: pégalo en Obsidian o en Claude Code'); }
+    catch { await dialogo('Resumen en Markdown', [{ label: 'Cópialo', type: 'textarea', rows: 14, value: r.resumen }], 'Listo'); } }
+    catch (er) { aviso(textoError(er), true); } };
   const nomF = f => new Date(f + 'T12:00:00-05:00').toLocaleDateString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'short' }).replace('.', '');
   const largo = f => new Date(f + 'T12:00:00-05:00').toLocaleDateString('es-PE', { timeZone: 'America/Lima', weekday: 'long', day: 'numeric', month: 'long' });
   if (fechas.length >= 7) grafTendencia($('#gTend'), fechas, serie, nomF, largo); else anVacio($('#gTend'), 'Aún no hay suficientes días', 'La tendencia aparece cuando tengas al menos 7 días de historial en el periodo.');
